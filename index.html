@@ -96,12 +96,48 @@ function ismSora() {
   oyna.insertBefore(i, oyna.querySelector("button"));
 }
 
+const BAZA = "https://oyin-b6035-default-rtdb.europe-west1.firebasedatabase.app";
+let id = xotira("id");
+if (!id) { id = "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); xotira("id", id); }
+
+async function sorov(yol, sozlama) {
+  const j = await fetch(BAZA + yol, sozlama);
+  if (!j.ok) throw new Error(j.status);
+  return j.json();
+}
+// bazadagi natijadan yuqori bo'lsagina yoziladi
+async function yubor() {
+  if (rekord <= 0 || !ism) return;
+  const eski = await sorov("/reyting/" + id + ".json");
+  if (eski && eski.achko >= rekord && eski.ism === ism) return;
+  await sorov("/reyting/" + id + ".json", {method: "PUT",
+    body: JSON.stringify({ism: ism, achko: Math.max(rekord, eski ? eski.achko : 0)})});
+}
+async function reyting() {
+  oyin_oynasi("🏆 Top 10", "Yuklanmoqda...", "Orqaga", menyu);
+  const p = oyna.querySelector("p");
+  try {
+    await yubor();
+    const d = await sorov('/reyting.json?orderBy="achko"&limitToLast=10');
+    const royxat = Object.entries(d || {}).sort((a, b) => b[1].achko - a[1].achko);
+    p.textContent = royxat.map(([k, v], i) =>
+      (i + 1) + ". " + String(v.ism).slice(0, 15) + " — " + v.achko + (k === id ? "  👈" : "")
+    ).join("\n") || "Hali natija yo'q";
+  } catch (e) {
+    p.textContent = "Reyting yuklanmadi. Internetni tekshirib, qayta urinib ko'ring.";
+  }
+}
+
 function menyu() {
   holat = "menyu"; tayyorla(); svet.hidden = true;
   oyin_oynasi("Poyga", "Salom, " + ism + "!", "Start", svetofor);
   const r = document.createElement("div");
   r.id = "burchak"; r.textContent = "🏆 Rekord: " + rekord;
   oyna.appendChild(r);
+  const rt = document.createElement("button");
+  rt.textContent = "🏆 Reyting"; rt.onclick = reyting;
+  oyna.appendChild(rt);
+  yubor().catch(() => {});
 }
 
 function svetofor() {
@@ -128,6 +164,7 @@ function yutqazdi() {
   if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("error");
   oldingi = rekord;
   if (achko > rekord) { rekord = achko; xotira("rekord", rekord); }
+  yubor().catch(() => {});
   oyin_oynasi("Avariya!",
     ism + ", siz " + achko + " achko to'pladingiz\nOldingi rekord: " + oldingi +
     (achko > oldingi ? "\n🏆 Yangi rekord!" : ""),
