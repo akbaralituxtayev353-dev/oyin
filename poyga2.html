@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Poyga</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#1d5c3a;color:#fff;font-family:system-ui,sans-serif}
+body{display:flex;flex-direction:column;max-width:480px;margin:auto;padding-bottom:env(safe-area-inset-bottom)}
+#maydon{flex:1;min-height:0;position:relative}
+canvas{width:100%;height:100%;display:block}
+#boshqaruv{position:absolute;left:0;right:0;bottom:0;display:flex;gap:8px;padding:8px;touch-action:none}
+#boshqaruv[hidden]{display:none}
+#boshqaruv button{opacity:.8;min-width:0;padding:0}
+#burchak{position:absolute;top:12px;right:12px;background:#ffd23f;color:#14271d;padding:8px 12px;border-radius:10px;font-weight:800}
+#boshqaruv button{flex:1;height:72px;font-size:22px;touch-action:none}
+button{border:0;border-radius:14px;background:#fff;color:#14271d;font-weight:800;padding:14px 26px;font-size:20px}
+button.bosildi{background:#ffd23f}
+#oyna{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#14271de6;text-align:center;padding:24px}
+#oyna[hidden]{display:none}
+input{font-size:20px;padding:14px;border-radius:14px;border:0;width:100%;max-width:260px;text-align:center;-webkit-user-select:text;user-select:text}
+#svet{position:absolute;top:30%;left:50%;transform:translateX(-50%);background:#111;padding:12px;border-radius:20px;display:flex;gap:12px}
+#svet[hidden]{display:none}
+#svet i{width:48px;height:48px;border-radius:50%;background:#333}
+</style>
+</head>
+<body>
+<div id="maydon">
+  <canvas id="c"></canvas>
+  <div id="svet" hidden><i></i><i></i><i></i></div>
+  <div id="oyna"></div>
+  <div id="boshqaruv" hidden>
+  <button data-k="chap">◀</button>
+  <button data-k="tormoz">Tormoz</button>
+  <button data-k="gaz">Gaz</button>
+  <button data-k="ong">▶</button>
+</div>
+</div>
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); if (tg.disableVerticalSwipes) tg.disableVerticalSwipes(); }
+
+const $ = id => document.getElementById(id);
+const c = $("c"), x = c.getContext("2d"), oyna = $("oyna"), svet = $("svet");
+const W = 360, YOL = 30, LINIYA = 75, EN = 44, BOY = 80;
+let H = 600, holat = "menyu", mashina, raqiblar, tezlik, achko, masofa, chiziq, oldingi;
+const bos = {chap:false, ong:false, gaz:false, tormoz:false};
+
+function xotira(k, v) {
+  try {
+    if (v === undefined) return localStorage.getItem(k);
+    localStorage.setItem(k, v);
+  } catch (e) { return null; }
+}
+let ism = xotira("ism") || "";
+let rekord = +xotira("rekord") || 0;
+
+function olcham() {
+  const r = c.getBoundingClientRect();
+  c.width = r.width * devicePixelRatio;
+  c.height = r.height * devicePixelRatio;
+  H = W * r.height / r.width;
+  x.setTransform(c.width / W, 0, 0, c.width / W, 0, 0);
+}
+addEventListener("resize", olcham);
+
+function tayyorla() {
+  mashina = W / 2 + (xona && xona.men === "b" ? -LINIYA / 2 : LINIYA / 2);
+  raqiblar = [];
+  tezlik = 0; achko = 0; masofa = 230; yurdi = 0;
+  if (xona) tasodif = urugli(xona.urug);
+  radar = 7000; tekshirildi = false; xabarVaqt = 0; chiziq = 0;
+}
+
+function oyin_oynasi(sarlavha, matn, tugma, bosilganda) {
+  oyna.hidden = false;
+  oyna.style.cssText = "";
+  oyna.innerHTML = "<h1></h1><p></p><button></button>";
+  oyna.querySelector("h1").textContent = sarlavha;
+  oyna.querySelector("p").textContent = matn;
+  oyna.querySelector("p").style.whiteSpace = "pre-line";
+  const b = oyna.querySelector("button");
+  b.textContent = tugma;
+  b.onclick = bosilganda;
+}
+
+function ismSora() {
+  oyin_oynasi("Ismingiz nima?", "", "Davom etish", () => {
+    const q = oyna.querySelector("input").value.trim();
+    if (!q) { oyna.querySelector("p").textContent = "Avval ismingizni yozing"; return; }
+    ism = q; xotira("ism", ism);
+    menyu();
+  });
+  const i = document.createElement("input");
+  i.maxLength = 15; i.placeholder = "Ism"; i.value = ism;
+  oyna.insertBefore(i, oyna.querySelector("button"));
+}
+
+const BAZA = "https://oyin-b6035-default-rtdb.europe-west1.firebasedatabase.app";
+let id = xotira("id");
+if (!id) { id = "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); xotira("id", id); }
+
+async function sorov(yol, sozlama) {
+  const j = await fetch(BAZA + yol, sozlama);
+  if (!j.ok) throw new Error(j.status);
+  return j.json();
+}
+// bazadagi natijadan yuqori bo'lsagina yoziladi
+async function yubor() {
+  if (rekord <= 0 || !ism) return;
+  const eski = await sorov("/reyting/" + id + ".json");
+  if (eski && eski.achko >= rekord && eski.ism === ism) return;
+  await sorov("/reyting/" + id + ".json", {method: "PUT",
+    body: JSON.stringify({ism: ism, achko: Math.max(rekord, eski ? eski.achko : 0)})});
+}
+async function reyting() {
+  oyin_oynasi("🏆 Top 10", "Yuklanmoqda...", "Orqaga", menyu);
+  const p = oyna.querySelector("p");
+  try {
+    await yubor();
+    const d = await sorov('/reyting.json?orderBy="achko"&limitToLast=10');
+    const royxat = Object.entries(d || {}).sort((a, b) => b[1].achko - a[1].achko);
+    p.textContent = royxat.map(([k, v], i) =>
+      (i + 1) + ". " + String(v.ism).slice(0, 15) + " — " + v.achko + (k === id ? "  👈" : "")
+    ).join("\n") || "Hali natija yo'q";
+  } catch (e) {
+    p.textContent = "Reyting yuklanmadi. Internetni tekshirib, qayta urinib ko'ring.";
+  }
+}
+
+let xona = null, yurdi = 0, tasodif = Math.random;
+const kutish = ms => new Promise(r => setTimeout(r, ms));
+function urugli(a) {
+  return () => {
+    a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+function dost() {
+  oyin_oynasi("Do'st bilan", "Biringiz xona ochadi, ikkinchingiz kodni yozadi", "Xona ochish", xonaOch);
+  for (const [matn, ish] of [["Kod bilan kirish", kodEkrani], ["Orqaga", menyu]]) tugmaQosh(matn, ish);
+}
+function tugmaQosh(matn, ish) {
+  const b = document.createElement("button");
+  b.textContent = matn; b.onclick = ish; oyna.appendChild(b);
+}
+function xato() { oyin_oynasi("Ulanmadi", "Internetni tekshirib, qayta urining", "Menyu", menyu); }
+
+async function xonaOch() {
+  const kod = String(1000 + Math.floor(Math.random() * 9000));
+  const urug = Math.floor(Math.random() * 1e9);
+  oyin_oynasi("Xona ochilmoqda...", "", "Bekor qilish", menyu);
+  const bekor = oyna.querySelector("button");
+  try {
+    await sorov("/xonalar/" + kod + ".json", {method: "PUT",
+      body: JSON.stringify({urug: urug, t: Date.now(), a: {ism: ism, n: 0}})});
+  } catch (e) { return xato(); }
+  if (!bekor.isConnected) return;
+  oyin_oynasi("Kod: " + kod, "Kodni do'stingizga yuboring.\nU kirishi bilan poyga boshlanadi.", "Bekor qilish", menyu);
+  ulan(kod, "a", urug);
+}
+
+function kodEkrani() {
+  oyin_oynasi("Xona kodi", "", "Kirish", async () => {
+    const kod = i.value.trim(), p = oyna.querySelector("p");
+    if (!/^\d{4}$/.test(kod)) { p.textContent = "4 ta raqam yozing"; return; }
+    p.textContent = "Ulanmoqda...";
+    try {
+      const d = await sorov("/xonalar/" + kod + ".json");
+      if (!i.isConnected) return;
+      if (!d || d.b || Date.now() - d.t > 600000) { p.textContent = "Bunday bo'sh xona yo'q"; return; }
+      oyin_oynasi("Ulandingiz!", d.a.ism + " bilan poyga boshlanmoqda...", "Bekor qilish", menyu);
+      ulan(kod, "b", d.urug);
+    } catch (e) { p.textContent = "Ulanmadi, qayta urining"; }
+  });
+  const i = document.createElement("input");
+  i.inputMode = "numeric"; i.maxLength = 4; i.placeholder = "1234";
+  oyna.insertBefore(i, oyna.querySelector("button"));
+  tugmaQosh("Orqaga", dost);
+}
+
+async function ulan(kod, men, urug) {
+  const o = xona = {men: men, urug: urug, r: null, boshlandi: false, oxirgi: Date.now(), gx: W / 2, gy: 0};
+  const raqib = men === "a" ? "b" : "a";
+  let n = 0;
+  while (xona === o) {
+    try {
+      const meniki = {ism: ism, n: ++n, x: Math.round(mashina), yol: Math.round(yurdi), tezlik: holat === "poyga" ? tezlik : 0,
+        achko: achko, tirik: holat !== "tugadi", boshlandi: o.boshlandi};
+      await sorov("/xonalar/" + kod + "/" + men + ".json", {method: "PUT", body: JSON.stringify(meniki)});
+      const r = await sorov("/xonalar/" + kod + "/" + raqib + ".json");
+      if (xona !== o) return;
+      if (r) {
+        if (!o.r || r.n !== o.r.n) o.oxirgi = Date.now();
+        else if (o.r.chiqdi) r.tirik = false;
+        o.r = r;
+        if (!o.boshlandi && (men === "a" || r.boshlandi)) {
+          o.boshlandi = true; o.oxirgi = Date.now(); svetofor();
+        }
+        if (o.boshlandi && Date.now() - o.oxirgi > 10000) { r.tirik = false; r.chiqdi = true; }
+        if (holat === "tugadi") {
+          natija();
+          if (!meniki.tirik && r.tirik === false) return;
+        }
+      }
+    } catch (e) {}
+    await kutish(250);
+  }
+}
+
+function natija() {
+  const r = xona.r || {ism: "Raqib", achko: 0, tirik: true};
+  const tugadi = r.tirik === false;
+  const sarlavha = !tugadi ? "Avariya!" : achko > r.achko ? "🏆 Siz yutdingiz!" : achko < r.achko ? r.ism + " yutdi" : "Durang!";
+  oyin_oynasi(sarlavha,
+    ism + ": " + achko + " achko\n" + r.ism + ": " + (r.achko || 0) + " achko" +
+    (tugadi ? (r.chiqdi ? "\n(raqib o'yindan chiqdi)" : "") : "\nRaqib hali yo'lda..."),
+    "Menyu", menyu);
+}
+
+function menyu() {
+  xona = null; tasodif = Math.random;
+  $("boshqaruv").hidden = true;
+  holat = "menyu"; tayyorla(); svet.hidden = true;
+  oyin_oynasi("Poyga", "Salom, " + ism + "!", "Start", svetofor);
+  const r = document.createElement("div");
+  r.id = "burchak"; r.textContent = "🏆 Rekord: " + rekord;
+  oyna.appendChild(r);
+  const rt = document.createElement("button");
+  rt.textContent = "🏆 Reyting"; rt.onclick = reyting;
+  oyna.appendChild(rt);
+  tugmaQosh("👥 Do'st bilan", dost);
+  tugmaQosh("🔧 Tuning", tuning);
+  oyna.style.gap = "10px";
+  yubor().catch(() => {});
+}
+
+function svetofor() {
+  tayyorla();
+  oyna.hidden = true;
+  $("boshqaruv").hidden = false;
+  svet.hidden = false;
+  holat = "svetofor";
+  const ch = svet.children;
+  const yoq = (n, rang) => [...ch].forEach((e, i) => e.style.background = i === n ? rang : "#333");
+  yoq(0, "#f33");
+  setTimeout(() => yoq(1, "#fc0"), 1200);
+  setTimeout(() => {
+    yoq(2, "#2e5");
+    holat = "poyga"; tezlik = 4;
+    setTimeout(() => svet.hidden = true, 700);
+  }, 2400);
+}
+
+function yutqazdi() {
+  holat = "tugadi";
+  $("boshqaruv").hidden = true;
+  for (const k in bos) bos[k] = false;
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("error");
+  oldingi = rekord;
+  if (achko > rekord) { rekord = achko; xotira("rekord", rekord); }
+  yubor().catch(() => {});
+  if (xona) return natija();
+  oyin_oynasi("Avariya!",
+    ism + ", siz " + achko + " achko to'pladingiz\nOldingi rekord: " + oldingi +
+    (achko > oldingi ? "\n🏆 Yangi rekord!" : ""),
+    "Qayta boshlash", svetofor);
+  const mt = document.createElement("button");
+  mt.textContent = "Menyu"; mt.onclick = menyu;
+  oyna.appendChild(mt);
+}
+
+function hisobla(dt) {
+  if (holat !== "poyga") return;
+  if (bos.gaz) tezlik += .12 * dt;
+  else if (bos.tormoz) tezlik -= .25 * dt;
+  tezlik = Math.max(3, Math.min(14, tezlik));
+  if (bos.chap) mashina -= 5.5 * dt;
+  if (bos.ong) mashina += 5.5 * dt;
+  mashina = Math.max(YOL + EN / 2, Math.min(W - YOL - EN / 2, mashina));
+
+  chiziq = (chiziq + tezlik * dt) % 1200;
+  masofa += (tezlik - 2) * dt;
+  // har 230 birlikda bitta mashina: doim o'tish joyi qoladi
+  if (masofa > 230) {
+    masofa = 0;
+    raqiblar.push({
+      x: YOL + LINIYA * Math.floor(tasodif() * 4) + LINIYA / 2,
+      y: -600,
+      rang: ["#1d4f91", "#c9cdd2", "#24262b", "#d6a21e"][Math.floor(tasodif() * 4)],
+      otildi: false
+    });
+  }
+  radar -= tezlik * dt;
+  yurdi += tezlik * dt;
+  xabarVaqt -= dt;
+  if (!tekshirildi && radar <= 0) {
+    tekshirildi = true;
+    const jarima = Math.round(tezlik * 15) > CHEGARA;
+    if (jarima) {
+      achko -= 10;
+      if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("warning");
+    }
+    xabar = jarima ? "📸 Tezlik oshdi! −10 achko" : "✅ Radardan o'tdingiz";
+    xabarVaqt = 120;
+  }
+  if (radar < -200) { radar = 7000; tekshirildi = false; }
+
+  const meniY = H - 110;
+  for (const r of raqiblar) {
+    r.y += (tezlik - 2) * dt;
+    if (Math.abs(r.x - mashina) < EN - 4 && Math.abs(r.y - meniY) < BOY - 6) return yutqazdi();
+    if (!r.otildi && r.y > meniY + BOY) { r.otildi = true; achko++; }
+  }
+  raqiblar = raqiblar.filter(r => r.y < H + BOY);
+}
+
+function kvadrat(px, py, en, boy, rang) { x.fillStyle = rang; x.fillRect(px, py, en, boy); }
+
+const F = 170, K = 1.5, CHEGARA = 120;
+let radar, tekshirildi, xabar, xabarVaqt;
+let kamera = W / 2;
+const ufq = () => H * .34;
+// d: o'yinchidan oldinga masofa, wx: yo'ldagi o'rni
+function nuqta(wx, d) {
+  const m = F / (F + d);
+  return [W / 2 + (wx - kamera) * K * m, ufq() + (H - 108 - ufq()) * m, m];
+}
+function shakl(nuqtalar, rang) {
+  x.fillStyle = rang; x.beginPath();
+  nuqtalar.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1]));
+  x.fill();
+}
+const bolak = (a, b, d1, d2, rang) => shakl([nuqta(a, d1), nuqta(b, d1), nuqta(b, d2), nuqta(a, d2)], rang);
+function gradient(y1, y2, ...ranglar) {
+  const g = x.createLinearGradient(0, y1, 0, y2);
+  ranglar.forEach((r, i) => g.addColorStop(i / (ranglar.length - 1), r));
+  return g;
+}
+
+function avto(wx, d, rang, stop, nomer) {
+  const [px, py, m] = nuqta(wx, d), e = EN * K * m, b = e * .78;
+  const P = (a, c) => [px + a * e, py - c * b];
+  x.fillStyle = "#0007"; x.beginPath();
+  x.ellipse(px, py, e * .68, b * .12, 0, 0, 7); x.fill();
+  for (const a of [-.53, .33]) shakl([P(a, .34), P(a + .2, .34), P(a + .2, 0), P(a, 0)], "#0b0b0d");
+  shakl([P(-.36, .62), P(-.27, .98), P(-.18, 1.04), P(.18, 1.04), P(.27, .98), P(.36, .62)], rang);
+  shakl([P(-.3, .66), P(-.22, .93), P(.22, .93), P(.3, .66)], gradient(py - b, py - b * .6, "#8fb4cf", "#0d1722"));
+  shakl([P(-.46, .66), P(.46, .66), P(.53, .5), P(.52, .16), P(-.52, .16), P(-.53, .5)], rang);
+  shakl([P(-.46, .66), P(.46, .66), P(.53, .5), P(.52, .16), P(-.52, .16), P(-.53, .5)],
+    gradient(py - b * .66, py, "#fff5", "#0000", "#000a"));
+  x.save();
+  if (stop) { x.shadowColor = "#f00"; x.shadowBlur = 18; }
+  for (const a of [-.47, .25]) shakl([P(a, .52), P(a + .22, .52), P(a + .22, .42), P(a, .42)], stop ? "#ff3b30" : "#a30f0f");
+  x.restore();
+  shakl([P(-.23, .42), P(.23, .42), P(.23, .25), P(-.23, .25)], "#f4f4f4");
+  if (nomer) {
+    x.fillStyle = "#111"; x.textAlign = "center";
+    x.font = "bold " + b * .14 + "px system-ui";
+    x.fillText(nomer, px, py - b * .285, e * .43);
+    x.textAlign = "start";
+  }
+  shakl([P(-.5, .2), P(.5, .2), P(.45, .1), P(-.45, .1)], "#15171a");
+}
+
+const RANGLAR = ["#c4121a", "#1d4ed8", "#111318", "#e8eaed", "#eab308", "#7c3aed"];
+let rangim = xotira("rang") || RANGLAR[0], nomerim = xotira("nomer") || "";
+
+function tuning() {
+  oyin_oynasi("Tuning", "Rang tanlang va nomer yozing", "Saqlash", () => {
+    nomerim = i.value.trim().toUpperCase(); xotira("nomer", nomerim); menyu();
+  });
+  oyna.style.cssText = "justify-content:flex-start;padding-top:52px;gap:12px;background:#14271d66";
+  const qator = document.createElement("div");
+  qator.style.cssText = "display:flex;gap:8px";
+  for (const rang of RANGLAR) {
+    const b = document.createElement("button");
+    b.style.cssText = "width:40px;height:40px;padding:0;background:" + rang;
+    b.setAttribute("aria-label", "Rang " + rang);
+    b.onclick = () => {
+      rangim = rang; xotira("rang", rang);
+      [...qator.children].forEach(e => e.style.outline = e === b ? "4px solid #ffd23f" : "");
+    };
+    if (rang === rangim) b.style.outline = "4px solid #ffd23f";
+    qator.appendChild(b);
+  }
+  const i = document.createElement("input");
+  i.maxLength = 11; i.placeholder = "01 A 777 AA"; i.value = nomerim;
+  i.oninput = () => nomerim = i.value.toUpperCase();
+  const tugma = oyna.querySelector("button");
+  oyna.insertBefore(qator, tugma); oyna.insertBefore(i, tugma);
+}
+
+function daraxt(wx, d, qor) {
+  const [px, py, m] = nuqta(wx, d), e = 46 * K * m;
+  kvadrat(px - e * .08, py - e * .5, e * .16, e * .5, "#5b3a22");
+  for (let j = 0; j < 3; j++) {
+    const t = py - e * (.4 + j * .42), en = e * (.55 - j * .11);
+    shakl([[px - en, t], [px, t - e * .7], [px + en, t]], j % 2 ? "#245c33" : "#1d4d2b");
+    if (qor) shakl([[px - en * .45, t - e * .38], [px, t - e * .7], [px + en * .45, t - e * .38]], "#f4f8fb");
+  }
+}
+
+function yogin(qor) {
+  const t = Date.now();
+  x.fillStyle = x.strokeStyle = qor ? "#fff" : "#bcd7ffaa";
+  x.lineWidth = 1.5;
+  for (let j = 0; j < 90; j++) {
+    const py = (j * 137 + t * (qor ? .09 : .7)) % H;
+    const px = (j * 97 + (qor ? Math.sin(t / 600 + j) * 18 + 18 : 0)) % W;
+    x.beginPath();
+    if (qor) { x.arc(px, py, 1.5 + j % 3, 0, 7); x.fill(); }
+    else { x.moveTo(px, py); x.lineTo(px - 4, py + 18); x.stroke(); }
+  }
+}
+
+function radarUstun(wx, d) {
+  const [px, py, m] = nuqta(wx, d), e = 40 * K * m;
+  kvadrat(px - e * .06, py - e * 2, e * .12, e * 2, "#666");
+  kvadrat(px - e * .45, py - e * 2.6, e * .9, e * .6, "#222");
+  x.fillStyle = tekshirildi && xabarVaqt > 100 ? "#fff" : "#f33";
+  x.beginPath(); x.arc(px, py - e * 2.3, e * .17, 0, 7); x.fill();
+}
+
+function chiz() {
+  const qor = achko >= 200, yomgir = achko >= 100 && !qor;
+  kamera = W / 2 + (mashina - W / 2) * .75;
+  const h = ufq();
+  kvadrat(0, 0, W, h, qor ? gradient(0, h, "#8494a8", "#dde5ec") :
+    yomgir ? gradient(0, h, "#2f3b4c", "#7b8794") : gradient(0, h, "#3f6ea5", "#9fc0da", "#f1d9b5"));
+  const t = (Date.now() / 60000) % 1;
+  x.save();
+  x.globalAlpha = qor || yomgir ? .35 : 1;
+  x.shadowColor = "#ffcc33"; x.shadowBlur = 30; x.fillStyle = "#ffe27a";
+  x.beginPath(); x.arc(20 + 320 * t, h - 45 - Math.sin(Math.PI * t) * (h - 110), 16, 0, 7); x.fill();
+  x.restore();
+  const tog = [[0, h - 30], [60, h - 58], [120, h - 22], [200, h - 70], [280, h - 25], [330, h - 45], [W, h - 20]];
+  shakl([[0, h], ...tog, [W, h]], "#6b7f96");
+  if (qor) for (const i of [1, 3, 5]) {
+    const u = tog[i], orasi = q => [u[0] + (q[0] - u[0]) * .45, u[1] + (q[1] - u[1]) * .45];
+    shakl([orasi(tog[i - 1]), u, orasi(tog[i + 1]), [u[0], u[1] + 14]], "#fff");
+  }
+  kvadrat(0, h, W, H - h, qor ? "#e9eff4" : "#47632f");
+  for (let z = -(chiziq % 240); z < 3000; z += 240) bolak(-900, 1260, Math.max(-100, z), Math.max(-100, z + 120), qor ? "#dbe4ec" : "#3f5a29");
+  bolak(YOL - 14, W - YOL + 14, -100, 6000, "#8d8a80");
+  bolak(YOL, W - YOL, -100, 6000, "#393c41");
+  for (let z = -(chiziq % 80); z < 2200; z += 80) {
+    const a = Math.max(-100, z), b = Math.max(-100, z + 38);
+    for (let i = 1; i < 4; i++) bolak(YOL + LINIYA * i - 1.5, YOL + LINIYA * i + 1.5, a, b, "#e9e9e4");
+    for (const chet of [YOL - 8, W - YOL + 8]) bolak(chet - 6, chet + 6, a, b, "#b8322b");
+  }
+  bolak(YOL + 4, YOL + 8, -100, 6000, "#fff");
+  bolak(W - YOL - 8, W - YOL - 4, -100, 6000, "#fff");
+  kvadrat(0, h - 2, W, H * .14, gradient(h, h + H * .14, "#d8ccb8", "#d8ccb800"));
+
+  for (let z = 2400 - (chiziq % 200); z > -100; z -= 200)
+    for (const wx of [-42, W + 42]) daraxt(wx, z, qor);
+
+  if (radar < 2000 && radar > -100) radarUstun(W - YOL + 8, radar);
+
+  const meniY = H - 110;
+  const hammasi = raqiblar.map(r => ({x: r.x, d: meniY - r.y, rang: r.rang}))
+    .concat({x: mashina, d: 0, rang: rangim, stop: bos.tormoz, nomer: nomerim})
+    .sort((a, b) => b.d - a.d);
+  const o = xona, r = o && o.boshlandi && o.r;
+  if (r && r.tirik && r.x) {
+    const taxmin = r.yol + r.tezlik * Math.min(60, (Date.now() - o.oxirgi) / 16.7);
+    o.gx += (r.x - o.gx) * .2;
+    o.gy += (taxmin - o.gy) * .15;
+    const d = o.gy - yurdi;
+    if (d > -110 && d < 2500) {
+      hammasi.push({x: o.gx, d: d, rang: "#22c55e", sharpa: true});
+      hammasi.sort((a, b) => b.d - a.d);
+    }
+  }
+  for (const m of hammasi) if (m.d > -110) {
+    x.globalAlpha = m.sharpa ? .55 : 1;
+    avto(m.x, m.d, m.rang, m.stop, m.nomer);
+    x.globalAlpha = 1;
+  }
+
+  if (qor || yomgir) yogin(qor);
+  kvadrat(0, 0, W, 40, "#000a");
+  x.fillStyle = "#fff"; x.font = "bold 16px system-ui";
+  x.fillText("Achko: " + achko, 12, 26);
+  x.fillText("Rekord: " + rekord, 135, 26);
+  x.fillText(Math.round(tezlik * 15) + " km/s", 280, 26);
+  if (holat === "poyga") {
+    x.textAlign = "center";
+    if (r) {
+      const farq = Math.round(((r.yol || 0) - yurdi) / 20);
+      kvadrat(40, 82, 280, 28, "#166534");
+      x.fillStyle = "#fff";
+      x.fillText(r.ism + ": " + (r.achko || 0) + (r.tirik ? ", " + Math.abs(farq) + " m " + (farq >= 0 ? "oldinda" : "orqada") : ", avariya"), W / 2, 102, 270);
+    }
+    if (!tekshirildi && radar < 2200) {
+      kvadrat(70, 48, 220, 30, "#c4121a");
+      x.fillStyle = "#fff"; x.fillText("📸 Radar: " + CHEGARA + " km/s", W / 2, 69);
+    } else if (xabarVaqt > 0) {
+      kvadrat(50, 48, 260, 30, "#000c");
+      x.fillStyle = "#fff"; x.fillText(xabar, W / 2, 69);
+    }
+    x.textAlign = "start";
+  }
+}
+
+document.querySelectorAll("[data-k]").forEach(b => {
+  const k = b.dataset.k;
+  const qoy = v => { bos[k] = v; b.classList.toggle("bosildi", v); };
+  b.onpointerdown = e => { e.preventDefault(); b.setPointerCapture(e.pointerId); qoy(true); };
+  b.onpointerup = b.onpointercancel = b.onlostpointercapture = () => qoy(false);
+  b.oncontextmenu = e => e.preventDefault();
+});
+const tugmalar = {ArrowLeft:"chap", ArrowRight:"ong", ArrowUp:"gaz", ArrowDown:"tormoz"};
+addEventListener("keydown", e => { if (tugmalar[e.key]) bos[tugmalar[e.key]] = true; });
+addEventListener("keyup", e => { if (tugmalar[e.key]) bos[tugmalar[e.key]] = false; });
+
+let avval = 0;
+function sikl(t) {
+  const dt = Math.min(3, (t - avval) / 16.7 || 1);
+  avval = t;
+  hisobla(dt);
+  chiz();
+  requestAnimationFrame(sikl);
+}
+olcham();
+tayyorla();
+ismSora();
+requestAnimationFrame(sikl);
+</script>
+</body>
+</html>
