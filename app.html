@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Friends Game</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+body{font-family:system-ui,sans-serif;background:#0c1222;color:#f8fafc;max-width:520px;margin:auto;padding:16px 16px 96px}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+.tanga{background:#26334d;border-radius:20px;padding:8px 14px;font-weight:800}
+.karta{background:#151e31;border-radius:18px;padding:16px;margin-bottom:12px;display:flex;align-items:center;gap:12px}
+.karta div{flex:1;white-space:pre-line}
+.belgi{font-size:34px}
+button{border:0;border-radius:12px;padding:11px 16px;font-weight:800;background:#ffc857;color:#211a0a}
+button:disabled{opacity:.4}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#151e31;padding:8px 6px calc(8px + env(safe-area-inset-bottom))}
+nav button{flex:1;background:none;color:#8794ae;font-size:12px;padding:6px 0}
+nav button.faol{color:#ffc857}
+nav span{display:block;font-size:22px}
+#oyin{position:fixed;inset:0;background:#000;display:flex;flex-direction:column;z-index:5}
+#oyin[hidden]{display:none}
+#oyin button{border-radius:0}
+iframe{flex:1;border:0;width:100%}
+</style>
+</head>
+<body>
+<header><h2>Friends Game</h2><span class="tanga" id="tanga"></span></header>
+<main id="sahifa"></main>
+<nav id="menyu"></nav>
+<div id="oyin" hidden><button id="yop">← Bosh sahifa</button><iframe id="ramka" title="O‘yin"></iframe></div>
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); if (tg.disableVerticalSwipes) tg.disableVerticalSwipes(); }
+const $ = id => document.getElementById(id);
+const BAZA = "https://oyin-b6035-default-rtdb.europe-west1.firebasedatabase.app";
+function xotira(k, v) {
+  try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {}
+  return null;
+}
+const foydalanuvchi = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
+let tanga = +xotira("tanga") || 0;
+const bugun = (kun = 0) => new Date(Date.now() - kun * 864e5).toLocaleDateString("sv");
+const ism = () => xotira("ism") || (foydalanuvchi && foydalanuvchi.first_name) || "O‘yinchi";
+
+function element(teg, sinf, matn) {
+  const e = document.createElement(teg);
+  if (sinf) e.className = sinf;
+  if (matn) e.textContent = matn;
+  return e;
+}
+function karta(belgi, matn, tugma, ish, ochiqEmas) {
+  const k = element("div", "karta");
+  k.append(element("span", "belgi", belgi), element("div", "", matn));
+  if (tugma) {
+    const b = element("button", "", tugma);
+    b.onclick = ish; b.disabled = !!ochiqEmas; k.append(b);
+  }
+  $("sahifa").append(k);
+}
+
+function bosh() {
+  const olingan = xotira("bonusKun") === bugun();
+  // ketma-ket kunlar: kecha olinmagan bo'lsa, qaytadan boshlanadi
+  const ketma = olingan || xotira("bonusKun") === bugun(1) ? +xotira("ketma") || 0 : 0;
+  const keyingi = Math.min(ketma + 1, 7);
+  karta("🎁", "Kunlik bonus\n" + (olingan ? ketma + "-kun olindi. Ertaga keling" : "+" + keyingi * 100 + " tanga"),
+    olingan ? "Olindi" : "Olish", () => {
+      tanga += keyingi * 100;
+      xotira("tanga", tanga); xotira("ketma", ketma + 1); xotira("bonusKun", bugun());
+      och("bosh");
+    }, olingan);
+  karta("🏎️", "Poyga\nMashinalardan o‘tib achko yig‘ing", "O‘ynash", () => oyna("poyga2.html"));
+  karta("🃏", "108\nKarta o‘yini, botlarga qarshi", "O‘ynash", () => oyna("108.html"));
+}
+
+async function reyting() {
+  karta("⏳", "Poyga reytingi yuklanmoqda...");
+  let royxat;
+  try {
+    const j = await fetch(BAZA + '/reyting.json?orderBy="achko"&limitToLast=20');
+    if (!j.ok) throw 0;
+    royxat = Object.values(await j.json() || {}).sort((a, b) => b.achko - a.achko);
+  } catch (e) {
+    if (hozir === "reyting") $("sahifa").firstChild.lastChild.textContent = "Reyting yuklanmadi. Internetni tekshiring.";
+    return;
+  }
+  if (hozir !== "reyting") return;
+  $("sahifa").replaceChildren();
+  royxat.forEach((v, i) => karta(["🥇","🥈","🥉"][i] || String(i + 1), String(v.ism).slice(0, 15) + "\n" + v.achko + " achko"));
+  if (!royxat.length) karta("🏁", "Hali natija yo‘q");
+}
+
+function referal() {
+  karta("👥", "Do‘stlaringizni chaqiring\nTaklif bonusi keyingi bosqichda qo‘shiladi", "Ulashish", () => {
+    const url = "https://t.me/share/url?url=" + encodeURIComponent("https://t.me/akiyygamebot") + "&text=" + encodeURIComponent("Friends Game’da men bilan o‘yna!");
+    if (tg && tg.openTelegramLink && tg.initData) tg.openTelegramLink(url); else window.open(url);
+  });
+}
+
+function profil() {
+  karta("👤", ism() + "\nDaraja " + (1 + Math.floor(tanga / 1000)));
+  karta("💰", "Tangalar\n" + tanga);
+  karta("🏆", "Poyga rekordi\n" + (+xotira("rekord") || 0) + " achko");
+  karta("🔥", "Ketma-ket bonus\n" + (+xotira("ketma") || 0) + " kun");
+}
+
+const BOLIM = {bosh: ["🏠","Bosh", bosh], reyting: ["🏆","Reyting", reyting], referal: ["👥","Referal", referal], profil: ["👤","Profil", profil]};
+let hozir;
+function och(nom) {
+  hozir = nom;
+  $("tanga").textContent = "💰 " + tanga;
+  $("sahifa").replaceChildren();
+  [...$("menyu").children].forEach(b => b.classList.toggle("faol", b.dataset.nom === nom));
+  BOLIM[nom][2]();
+}
+for (const [nom, [belgi, yozuv]] of Object.entries(BOLIM)) {
+  const b = element("button");
+  b.dataset.nom = nom;
+  b.append(element("span", "", belgi), yozuv);
+  b.onclick = () => och(nom);
+  $("menyu").append(b);
+}
+function oyna(fayl) { $("ramka").src = fayl; $("oyin").hidden = false; }
+$("yop").onclick = () => { $("oyin").hidden = true; $("ramka").src = "about:blank"; och(hozir); };
+och("bosh");
+</script>
+</body>
+</html>

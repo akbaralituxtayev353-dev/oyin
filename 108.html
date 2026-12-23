@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>FRIENDS GAME — 108</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+body{font-family:system-ui,sans-serif;color:#f8fafc;background:#0c1222;min-height:100vh;max-width:520px;margin:auto;padding:12px 12px calc(12px + env(safe-area-inset-bottom));text-align:center}
+button{border:0;border-radius:12px;padding:13px 18px;font-weight:800;font-size:15px;background:#ffc857;color:#211a0a}
+button:disabled{opacity:.35}
+.qator{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.raqib{flex:1;background:#151e31;border-radius:14px;padding:10px;border:2px solid transparent}
+.navbat{border-color:#ffc857}
+.stol{margin:14px 0;background:#1c4b3a;border-radius:20px;padding:14px}
+.karta{width:56px;height:80px;padding:0;background:#fff;color:#111;font-size:20px;line-height:1.2}
+.karta b{display:block;font-size:28px}
+.qizil{color:#d11}
+small{color:#aab6d0}
+#xabar{min-height:40px;margin:8px 0;font-size:14px}
+#oyna{position:fixed;inset:0;background:#000c;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;white-space:pre-line}
+#oyna[hidden]{display:none}
+</style>
+</head>
+<body>
+<div id="raqiblar" class="qator"></div>
+<div class="stol"><div id="ust"></div><p id="gul"></p></div>
+<p id="xabar"></p>
+<p id="hisob"></p>
+<div id="qol" class="qator" style="margin:10px 0"></div>
+<div class="qator"><button id="ol">Karta olish</button><button id="otkaz">O‘tkazish</button></div>
+<div id="oyna"></div>
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+const $ = id => document.getElementById(id);
+const GUL = ["♠","♥","♦","♣"], QIYMAT = ["6","7","8","9","10","J","Q","K","A"];
+const OCHKO = {"6":6,"7":7,"8":8,"9":9,"10":10,J:2,Q:20,K:4,A:11};
+const ISM = ["Siz","Bot 1","Bot 2"];
+let o, jami = [0,0,0], vaqt;
+
+const aralashtir = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const ust = () => o.tashlangan[o.tashlangan.length - 1];
+const faolGul = () => o.tanlangan || ust().g;
+
+function yangiRaund() {
+  const koloda = aralashtir(GUL.flatMap(g => QIYMAT.map(q => ({g, q}))));
+  const qollar = ISM.map(() => koloda.splice(0, 5));
+  // birinchi karta oddiy bo'lishi kerak
+  const i = koloda.findIndex(k => ["9","10","J","K"].includes(k.q));
+  o = {koloda, qollar, tashlangan: koloda.splice(i, 1), navbat: 0, tanlangan: null,
+       jarima: 0, jarimaQ: null, yopish: false, oldi: false, tugadi: false};
+  $("oyna").hidden = true;
+  chiz("Yangi raund. Gul yoki son bo‘yicha tashlang.");
+}
+
+function mumkin(k) {
+  if (o.jarima) return k.q === o.jarimaQ;
+  if (o.yopish) return k.g === faolGul() || k.q === "8" || k.q === "Q";
+  return k.q === "Q" || k.q === ust().q || k.g === faolGul();
+}
+
+function karta_ol(p) {
+  if (!o.koloda.length && o.tashlangan.length > 1) {
+    const oxirgi = o.tashlangan.pop();
+    o.koloda = aralashtir(o.tashlangan);
+    o.tashlangan = [oxirgi];
+  }
+  if (!o.koloda.length) return false;
+  o.qollar[p].push(o.koloda.pop());
+  return true;
+}
+
+function keyingi(qadam = 1) {
+  o.navbat = (o.navbat + qadam) % 3;
+  o.oldi = false;
+}
+
+function tashla(p, k, gul) {
+  o.qollar[p].splice(o.qollar[p].indexOf(k), 1);
+  o.tashlangan.push(k);
+  o.tanlangan = k.q === "Q" ? gul : null;
+  o.yopish = k.q === "8";
+  o.oldi = false;
+  if (k.q === "6" || k.q === "7") { o.jarima += k.q === "7" ? 2 : 1; o.jarimaQ = k.q; }
+  let xabar = ISM[p] + ": " + k.q + k.g;
+  if (o.yopish) return chiz(xabar + ". 8 ni o‘zi yopishi kerak!");
+  if (!o.qollar[p].length) return raundTugadi(p, k);
+  if (k.q === "Q") xabar += ", gul: " + gul;
+  if (k.q === "A") xabar += ", keyingi o‘yinchi o‘tkazadi";
+  keyingi(k.q === "A" ? 2 : 1);
+  chiz(xabar);
+}
+
+function ol(p) {
+  if (o.jarima) {
+    for (let i = 0; i < o.jarima; i++) karta_ol(p);
+    const n = o.jarima; o.jarima = 0; keyingi();
+    return chiz(ISM[p] + " " + n + " ta jarima kartasini oldi");
+  }
+  if (!karta_ol(p)) { o.yopish = false; keyingi(); return chiz("Kolodada karta qolmadi"); }
+  o.oldi = true;
+  chiz(ISM[p] + " karta oldi");
+}
+
+function raundTugadi(golib, k) {
+  o.tugadi = true;
+  // oxirgi karta 6 yoki 7 bo'lsa, keyingi o'yinchi jarimani oladi
+  for (let i = 0; i < o.jarima; i++) karta_ol((golib + 1) % 3);
+  const raund = o.qollar.map(q => q.reduce((s, c) => s + (c.q === "Q" && c.g === "♠" ? 40 : OCHKO[c.q]), 0));
+  if (k.q === "Q") raund[golib] = k.g === "♠" ? -40 : -20;
+  raund.forEach((n, i) => jami[i] += n);
+  const oyinTugadi = jami.some(n => n > 108);
+  chiz("");
+  const matn = ISM.map((n, i) => n + ": " + (raund[i] > 0 ? "+" : "") + raund[i] + " → " + jami[i]).join("\n");
+  const bosh = oyinTugadi ? "O‘yin tugadi! G‘olib: " + ISM[jami.indexOf(Math.min(...jami))] : "Raundni " + ISM[golib] + " yutdi";
+  oyna(bosh + "\n\n" + matn, [[oyinTugadi ? "Yangi o‘yin" : "Keyingi raund", () => { if (oyinTugadi) jami = [0,0,0]; yangiRaund(); }]]);
+}
+
+function oyna(matn, tugmalar) {
+  const e = $("oyna");
+  e.hidden = false; e.textContent = matn;
+  for (const [nom, ish] of tugmalar) {
+    const b = document.createElement("button");
+    b.textContent = nom; b.onclick = ish; e.appendChild(b);
+  }
+}
+
+function karta(k, bosilsa) {
+  const b = document.createElement("button");
+  b.className = "karta" + (k.g === "♥" || k.g === "♦" ? " qizil" : "");
+  b.innerHTML = k.q + "<b>" + k.g + "</b>";
+  if (bosilsa) b.onclick = bosilsa; else b.disabled = true;
+  return b;
+}
+
+function chiz(xabar) {
+  const men = o.navbat === 0 && !o.tugadi;
+  $("raqiblar").innerHTML = [1,2].map(i => `<div class="raqib${o.navbat === i ? " navbat" : ""}">🤖 <b>${ISM[i]}</b><br><small>${o.qollar[i].length} ta karta • ${jami[i]} ochko</small></div>`).join("");
+  const t = karta(ust()); t.disabled = false;
+  $("ust").replaceChildren(t);
+  $("gul").textContent = "Faol gul: " + faolGul() + (o.jarima ? " • Jarima: " + o.jarima : "");
+  $("xabar").textContent = xabar;
+  $("hisob").textContent = "Siz: " + jami[0] + " ochko" + (men ? (o.yopish ? " • 8 ni yoping!" : " • Navbatingiz") : "");
+  $("qol").replaceChildren(...o.qollar[0].map(k => karta(k, men && mumkin(k) ? () => {
+    if (k.q !== "Q") return tashla(0, k);
+    oyna("Qaysi gul?", GUL.map(g => [g, () => { $("oyna").hidden = true; tashla(0, k, g); }]));
+  } : null)));
+  // jarima bo'lmasa, navbatda bir marta olinadi (8 yopilayotganda cheklov yo'q)
+  $("ol").disabled = !men || (o.oldi && !o.yopish);
+  $("ol").textContent = o.jarima ? "Jarima olish (" + o.jarima + ")" : "Karta olish";
+  $("otkaz").disabled = !men || !o.oldi || o.yopish;
+  clearTimeout(vaqt);
+  if (!o.tugadi && o.navbat) vaqt = setTimeout(bot, 900);
+}
+
+function bot() {
+  const p = o.navbat, qol = o.qollar[p];
+  const k = qol.find(mumkin);
+  if (k) {
+    const eng = GUL.slice().sort((a, b) => qol.filter(c => c.g === b).length - qol.filter(c => c.g === a).length)[0];
+    return tashla(p, k, eng);
+  }
+  if (o.oldi && !o.yopish) { keyingi(); return chiz(ISM[p] + " o‘tkazdi"); }
+  ol(p);
+}
+
+$("ol").onclick = () => ol(0);
+$("otkaz").onclick = () => { keyingi(); chiz("Navbat o‘tkazildi"); };
+yangiRaund();
+oyna("FRIENDS GAME — 108\n\nOchkosi 108 dan oshgan o‘yinchi chiqsa, o‘yin tugaydi.\nEng kam ochko yutadi.", [["Boshlash", () => $("oyna").hidden = true]]);
+</script>
+</body>
+</html>
